@@ -530,7 +530,8 @@ def _record_failed(ip):
 
 
 def _ip(h):
-    return getattr(h,"client_address",("local",))[0]
+    client_ip = getattr(h,"client_ip",None)
+    return client_ip() if client_ip else getattr(h,"client_address",("local",))[0]
 
 
 def _session_required(h, body):
@@ -667,14 +668,19 @@ def _restore_backup(app, backup_id, password):
 
 def admin_request(h, body=None, app=None):
     path=h.path.split("?",1)[0]
-    # The admin console is deliberately local-only, even when shop LAN access is enabled.
+    # The admin console is local-only, except on Railway where it is served on the public domain.
     try:
-        remote=_ip(h)
         import ipaddress
-        if not h.local() or not ipaddress.ip_address(remote).is_loopback:
+        loopback=ipaddress.ip_address(h.client_address[0]).is_loopback
+        on_railway=bool(getattr(app,"PUBLIC_DOMAIN",""))
+        if not h.local() or not (loopback or on_railway):
             return _send(h,404,{"error":"Not found"})
+        remote=_ip(h)
     except Exception:
         return _send(h,404,{"error":"Not found"})
+    # First-run setup is never open to the internet, or any visitor could claim Super Admin.
+    if path=="/admin/setup" and not loopback:
+        return _send(h,403,{"error":"Set the ADMIN_PASSWORD variable (12+ characters) in Railway, redeploy, then sign in as admin."})
     if path in ("/admin","/admin/") and h.command=="GET":
         return _send(h,200,_admin_page())
     if path=="/admin/state" and h.command=="GET":
