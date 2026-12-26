@@ -1,0 +1,2 @@
+# Required only for encrypted Super Admin backup/restore.
+cryptography>=42.0
