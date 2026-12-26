@@ -1712,9 +1712,13 @@ load().then(o=>o&&draw());
 </script></html>
 """
 
-DOMAIN = os.environ.get("DOMAIN", "")
-HOST = os.environ.get("HOST", "127.0.0.1")
-PORT = int(os.environ.get("PORT", "8800"))
+def hostname(value):   # "https://Shop.example.com/" -> "shop.example.com"
+    return value.strip().lower().split("://")[-1].split("/")[0].split(":")[0]
+
+PUBLIC_DOMAIN = hostname(os.environ.get("RAILWAY_PUBLIC_DOMAIN", ""))   # set by Railway
+DOMAIN = hostname(os.environ.get("DOMAIN", "")) or PUBLIC_DOMAIN
+HOST = "0.0.0.0" if PUBLIC_DOMAIN else os.environ.get("HOST", "127.0.0.1")
+PORT = int(os.environ.get("PORT") or "8080")
 ALLOW_LAN = os.environ.get("ALLOW_LAN", "0") == "1"
 PASSWORD = os.environ.get("APP_PASSWORD", "")
 if DOMAIN and len(PASSWORD) < 10:
@@ -2025,7 +2029,7 @@ class App(BaseHTTPRequestHandler):
 
     def local(self):
         host = self.headers.get("Host", "").split(":")[0].strip("[]")
-        if host in ("127.0.0.1", "localhost", DOMAIN):
+        if host.lower() in ("127.0.0.1", "localhost", DOMAIN) or (PUBLIC_DOMAIN and host.lower() == PUBLIC_DOMAIN):
             return True
         if ALLOW_LAN:
             try:
@@ -2034,6 +2038,9 @@ class App(BaseHTTPRequestHandler):
             except ValueError:
                 return False
         return False
+
+    def client_ip(self):   # behind Railway's proxy every connection has the proxy's address
+        return (PUBLIC_DOMAIN and self.headers.get("X-Real-IP")) or self.client_address[0]
 
     def user(self, c):
         cookie = dict(x.strip().split("=", 1) for x in self.headers.get("Cookie", "").split(";") if "=" in x)
@@ -2147,7 +2154,7 @@ class App(BaseHTTPRequestHandler):
                     if self.path == "/signup":
                         uid = out = signup(c, d)
                     else:
-                        ip = self.client_address[0]
+                        ip = self.client_ip()
                         attempt = APP_LOGIN_ATTEMPTS.get(ip, [0, 0])
                         if attempt[1] > time.time():
                             raise ValueError("Too many login attempts. Try again in 10 minutes.")
@@ -2203,7 +2210,7 @@ class App(BaseHTTPRequestHandler):
                 try:
                     c2 = db()
                     with c2:
-                        c2.execute("insert into login_events(day,uid,event,ip) values(?,?,?,?)", (today().isoformat(), uid, "SUCCESS", self.client_address[0]))
+                        c2.execute("insert into login_events(day,uid,event,ip) values(?,?,?,?)", (today().isoformat(), uid, "SUCCESS", self.client_ip()))
                     c2.close()
                 except Exception:
                     pass
@@ -2217,7 +2224,7 @@ class App(BaseHTTPRequestHandler):
                 try:
                     c2 = db()
                     with c2:
-                        c2.execute("insert into login_events(day,uid,event,ip) values(?,?,?,?)", (today().isoformat(), attempted_login_uid, "FAILED", self.client_address[0]))
+                        c2.execute("insert into login_events(day,uid,event,ip) values(?,?,?,?)", (today().isoformat(), attempted_login_uid, "FAILED", self.client_ip()))
                     c2.close()
                 except Exception:
                     pass
@@ -2245,11 +2252,14 @@ elif __name__ == "__main__":
     try:
         server = ThreadingHTTPServer((HOST, PORT), App)
     except OSError:
-        raise SystemExit("Port 8800 is busy: close the other black window running the app, then start again.")
-    print(f"Super Admin Control Center: http://127.0.0.1:{PORT}/admin")
-    print(f"Billing app: http://127.0.0.1:{PORT}  (press to stop: Ctrl+C)")
+        raise SystemExit(f"Port {PORT} is busy: close the other black window running the app, then start again.")
+    server.secure_cookies = bool(DOMAIN)
+    url = f"https://{PUBLIC_DOMAIN}" if PUBLIC_DOMAIN else f"http://127.0.0.1:{PORT}"
+    print(f"Listening on {HOST}:{PORT}")
+    print(f"Super Admin Control Center: {url}/admin")
+    print(f"Billing app: {url}  (press to stop: Ctrl+C)", flush=True)
     if ALLOW_LAN:
-        print("LAN access is enabled. On the same Wi-Fi, open http://<this-PC-LAN-IP>:8800 on another device.")
+        print(f"LAN access is enabled. On the same Wi-Fi, open http://<this-PC-LAN-IP>:{PORT} on another device.")
     if not DOMAIN:
         webbrowser.open(f"http://127.0.0.1:{PORT}")
     server.serve_forever()

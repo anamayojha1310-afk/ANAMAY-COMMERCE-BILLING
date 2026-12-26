@@ -8,7 +8,7 @@ read -rsp "Admin panel password (12+ characters, no space or quote): " AP; echo
 [ ${#AP} -ge 12 ] || { echo "Admin password is too short"; exit 1; }
 apt update && apt install -y python3 caddy
 mkdir -p /opt/billing && cp billing_app.py /opt/billing/
-(umask 077; printf 'DOMAIN=%s\nAPP_PASSWORD=%s\nADMIN_PASSWORD=%s\n' "$1" "$PW" "$AP" > /etc/billing.env)
+(umask 077; printf 'PORT=8800\nDOMAIN=%s\nAPP_PASSWORD=%s\nADMIN_PASSWORD=%s\n' "$1" "$PW" "$AP" > /etc/billing.env)
 cat > /etc/systemd/system/billing.service <<UNIT
 [Unit]
 After=network.target
